@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  # SQL Server
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: soul-sqlserver
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=Soul2025Strong!Pass
+      - MSSQL_PID=Express
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+      - ./init-db:/init-db
+    networks:
+      - soul-network
+    healthcheck:
+      test: /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P 'Soul2025Strong!Pass' -Q "SELECT 1" -b
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  # Inicializador de base de datos
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: soul-db-init
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    volumes:
+      - ./init-db:/init-db
+    networks:
+      - soul-network
+    entrypoint: >
+      /bin/bash -c "
+      echo 'Esperando a que SQL Server esté completamente listo...';
+      sleep 20;
+      echo 'Ejecutando script de inicialización...';
+      /opt/mssql-tools/bin/sqlcmd -S sqlserver -U sa -P 'Soul2025Strong!Pass' -i /init-db/setup.sql;
+      echo 'Script ejecutado. Saliendo...';
+      "
+    restart: "no"
+
+  # API Node.js
+  api:
+    build: .
+    container_name: soul-api
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DB_USER=sa
+      - DB_PASSWORD=Soul2025Strong!Pass
+      - DB_SERVER=sqlserver
+      - DB_DATABASE=SOUL
+      - JWT_SECRET=d0b2edb93afffae3a6c8108823efb9d3cc4a8ba6eff6a9c0874e3179eb256ad8
+    ports:
+      - "3000:3000"
+    networks:
+      - soul-network
+    restart: unless-stopped
+    command: sh -c "sleep 5 && node server.js"
+
+volumes:
+  sqlserver-data:
+
+networks:
+  soul-network:
+    driver: bridge
